@@ -6,7 +6,6 @@ Solo usa la libreria estandar de Python (sin instalar nada). Base de datos: SQLi
 Uso:
     python3 server.py                  # arranca el sitio (puerto 8080)
     python3 server.py demo             # carga datos de ejemplo
-    python3 server.py clave-admin XXX  # cambia la clave del administrador
 Variables de entorno opcionales:
     PORT, HOST, ADMIN_PASSWORD (solo primera vez), HTTPS=1 (cookie segura),
     TRUST_PROXY=1 (si va detras de nginx/caddy), TULOCAL_DATA (carpeta de datos)
@@ -39,6 +38,29 @@ DATA = os.environ.get("TULOCAL_DATA", os.path.join(ROOT, "data"))
 UPLOADS = os.path.join(DATA, "uploads")
 STATIC = os.path.join(ROOT, "static")
 DB_PATH = os.path.join(DATA, "tulocal.db")
+
+try:
+    import turso.sync
+except ImportError:
+    turso = None
+
+try:
+    import cloudinary
+    import cloudinary.uploader
+except ImportError:
+    cloudinary = None
+
+_TURSO_URL = os.environ.get("TURSO_DATABASE_URL")
+_TURSO_TOKEN = os.environ.get("TURSO_AUTH_TOKEN")
+_CLOUD_NAME = os.environ.get("CLOUDINARY_CLOUD_NAME")
+
+if _CLOUD_NAME and cloudinary:
+    cloudinary.config(
+        cloud_name=_CLOUD_NAME,
+        api_key=os.environ.get("CLOUDINARY_API_KEY", ""),
+        api_secret=os.environ.get("CLOUDINARY_API_SECRET", ""),
+        secure=True,
+    )
 
 CURRENCIES = ["CUP", "USD", "MLC", "EUR"]
 UNITS = ["LB", "KG", "OZ", "G", "U", "C/U"]  # unidad de venta, solo en la categoría Agromercado
@@ -99,16 +121,47 @@ class ApiError(Exception):
 _local = threading.local()
 
 
+class _TursoConnWrapper:
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, *a, **kw):
+        return self._conn.execute(*a, **kw)
+
+    def executemany(self, *a, **kw):
+        return self._conn.executemany(*a, **kw)
+
+    def executescript(self, *a, **kw):
+        return self._conn.executescript(*a, **kw)
+
+    def commit(self):
+        self._conn.commit()
+        if _TURSO_URL:
+            self._conn.push()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        self._conn.close()
+
+
 def db():
     """Abre una conexion; se cierra (con rollback) al terminar la peticion, pase lo que pase."""
-    c = sqlite3.connect(DB_PATH, timeout=15)
-    c.row_factory = sqlite3.Row
+    os.makedirs(DATA, exist_ok=True)
+    if _TURSO_URL and _TURSO_TOKEN and turso:
+        raw = turso.sync.connect(DB_PATH, remote_url=_TURSO_URL, auth_token=_TURSO_TOKEN)
+        raw.pull()
+        raw.row_factory = sqlite3.Row
+        c = _TursoConnWrapper(raw)
+    else:
+        c = sqlite3.connect(DB_PATH, timeout=15)
+        c.row_factory = sqlite3.Row
     c.execute("PRAGMA foreign_keys=ON")
     if not hasattr(_local, "conns"):
         _local.conns = []
     _local.conns.append(c)
     return c
-
 
 def close_conns():
     for c in getattr(_local, "conns", []):
@@ -169,7 +222,7 @@ CREATE INDEX IF NOT EXISTS ix_jobs_kind ON jobs(kind, id);
 def init_db():
     os.makedirs(UPLOADS, exist_ok=True)
     c = db()
-    c.execute("PRAGMA journal_mode=WAL")
+    if not _TURSO_URL: c.execute("PRAGMA journal_mode=WAL")
     c.executescript(SCHEMA)
     if "deleted" not in [r[1] for r in c.execute("PRAGMA table_info(jobs)")]:  # bases creadas antes de esta version
         c.execute("ALTER TABLE jobs ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
@@ -224,7 +277,7 @@ def init_db():
         print(" Guárdala. Para cambiarla: python3 server.py clave-admin NUEVA")
         print("=" * 60)
     c.commit()
-    c.close()
+    close_conns()
 
 
 def create_user(c, username, password, role="seller", business_name="", locality_id=None,
@@ -620,9 +673,9 @@ def ad_fields(c, b, owner_id):
     imgs = b.get("images") or []
     if not isinstance(imgs, list) or len(imgs) > 4 or not all(isinstance(i, str) and IMG_RE.match(i) for i in imgs):
         raise ApiError(400, "Máximo 4 imágenes")
-    for i in imgs:
-        if not os.path.isfile(os.path.join(UPLOADS, i)):
-            raise ApiError(400, "Imagen no encontrada, vuelve a subirla")
+    #for i in imgs:
+     #   if not os.path.isfile(os.path.join(UPLOADS, i)):
+      #      raise ApiError(400, "Imagen no encontrada, vuelve a subirla")
     cname = c.execute("SELECT name FROM categories WHERE id=?", (cat,)).fetchone()["name"]
     unit = ""
     if cname == UNIT_CAT:
@@ -664,16 +717,22 @@ IMG_NAME_RE = re.compile(r"^[0-9a-f]{32}\.(jpg|png|webp)$")
 
 
 def drop_images(c, names):
-    """Borra de uploads las fotos que ya no usa ningún anuncio."""
+    """Borra de Cloudinary o uploads las fotos que ya no usa ningún anuncio."""
     for n in set(names):
         if not isinstance(n, str) or not IMG_NAME_RE.match(n):
             continue
         if c.execute("SELECT 1 FROM ads WHERE images LIKE ? LIMIT 1", ('%"' + n + '"%',)).fetchone():
             continue
-        try:
-            os.remove(os.path.join(UPLOADS, n))
-        except OSError:
-            pass
+        if _CLOUD_NAME and cloudinary:
+            try:
+                cloudinary.uploader.destroy("tulocal/" + n.rsplit(".", 1)[0])
+            except Exception:
+                pass
+        else:
+            try:
+                os.remove(os.path.join(UPLOADS, n))
+            except OSError:
+                pass
 
 
 @route("PUT", r"/api/ads/(\d+)")
@@ -710,9 +769,13 @@ def upload(h):
         ext = "webp"
     else:
         raise ApiError(400, "Formato no permitido (usa JPG, PNG o WEBP)")
-    name = secrets.token_hex(16) + "." + ext
-    with open(os.path.join(UPLOADS, name), "wb") as f:
-        f.write(d)
+    hex_id = secrets.token_hex(16)
+    name = hex_id + "." + ext
+    if _CLOUD_NAME and cloudinary:
+        cloudinary.uploader.upload(bytearray(d), public_id=hex_id, folder="tulocal", format=ext)
+    else:
+        with open(os.path.join(UPLOADS, name), "wb") as f:
+            f.write(d)
     return {"name": name}
 
 
@@ -1216,8 +1279,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+       self.send_header("Content-Security-Policy",
+                 "default-src 'self'; img-src 'self' data: https://cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+
         for k, v in extra.items():
             self.send_header(k, v)
         if getattr(self, "new_did", None):
@@ -1285,9 +1349,14 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = handle_any
 
-    def static(self, path):
-        if path.startswith("/uploads/"):
-            base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
+   if path.startswith("/uploads/"):
+    if _CLOUD_NAME:
+        fname = path[9:]
+        return self.send(302, b"", "text/plain", {
+            "Location": f"https://cloudinary.com{_CLOUD_NAME}/image/upload/tulocal/{fname}",
+            "Cache-Control": "public, max-age=31536000"
+        })
+    base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
         else:
             base, rel, cache = STATIC, path.lstrip("/") or "index.html", "no-cache"
         full = os.path.realpath(os.path.join(base, rel))
