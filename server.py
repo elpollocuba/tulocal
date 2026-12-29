@@ -1280,7 +1280,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
-                 "default-src 'self'; img-src 'self' data: https://cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
+                 "default-src 'self'; img-src 'self' data: https://res.""cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'"
 
         for k, v in extra.items():
             self.send_header(k, v)
@@ -1354,7 +1354,7 @@ class Handler(BaseHTTPRequestHandler):
             if _CLOUD_NAME:
                 fname = path[9:]
                 return self.send(302, b"", "text/plain", {
-                    "Location": f"https://cloudinary.com{_CLOUD_NAME}/image/upload/tulocal/{fname}",
+                    "Location": "https://res."f"https://cloudinary.com{_CLOUD_NAME}/image/upload/tulocal/{fname}",
                     "Cache-Control": "public, max-age=31536000"
                 })
             base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
