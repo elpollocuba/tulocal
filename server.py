@@ -1349,19 +1349,19 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = handle_any
 
-    if path.startswith("/uploads/"):
-    if _CLOUD_NAME:
-        fname = path[9:]
-        return self.send(302, b"", "text/plain", {
-            "Location": f"https://cloudinary.com/{_CLOUD_NAME}/image/upload/tulocal/{fname}",
-            "Cache-Control": "public, max-age=31536000"
-        })
-    base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
+        if path.startswith("/uploads/"):
+            if _CLOUD_NAME:
+                fname = path[9:]
+                return self.send(302, b"", "text/plain", {
+                    "Location": f"https://cloudinary.com/{_CLOUD_NAME}/image/upload/tulocal/{fname}",
+                    "Cache-Control": "public, max-age=31536000"
+                })
+            base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
         else:
             base, rel, cache = STATIC, path.lstrip("/") or "index.html", "no-cache"
         full = os.path.realpath(os.path.join(base, rel))
         if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
-            if base == STATIC and "." not in os.path.basename(rel):
+        if base == STATIC and "." not in os.path.basename(rel):
                 full, cache = os.path.join(STATIC, "index.html"), "no-cache"
             else:
                 return self.send(404, b"No encontrado", "text/plain; charset=utf-8")
@@ -1391,7 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
 def demo():
     init_db()
     c = db()
-    if c.execute("SELECT 1 FROM users WHERE username='demo1'").fetchone():
+        if c.execute("SELECT 1 FROM users WHERE username='demo1'").fetchone():
         print("Los datos de ejemplo ya existen.")
         return
     loc = {r["name"]: r["id"] for r in c.execute("SELECT id,name FROM localities")}
@@ -1420,10 +1420,10 @@ def demo():
 
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "demo":
+        if len(sys.argv) > 1 and sys.argv[1] == "demo":
         return demo()
     init_db()
-    if len(sys.argv) > 2 and sys.argv[1] == "clave-admin":
+        if len(sys.argv) > 2 and sys.argv[1] == "clave-admin":
         c = db()
         salt = secrets.token_hex(16)
         c.execute("UPDATE users SET pw_hash=?, salt=? WHERE role='admin'", (hash_pw(clean_password(sys.argv[2]), salt), salt))
@@ -1433,6 +1433,5 @@ def main():
     print(f"TU LOCAL en http://{host}:{port}")
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
-
-if __name__ == "__main__":
+        if __name__ == "__main__":
     main()
