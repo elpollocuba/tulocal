@@ -1348,6 +1348,8 @@ class Handler(BaseHTTPRequestHandler):
             close_conns()
 
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = handle_any
+    
+    def static(self, path):
         if path.startswith("/uploads/"):
             if _CLOUD_NAME:
                 fname = path[9:]
