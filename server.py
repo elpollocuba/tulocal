@@ -1392,7 +1392,7 @@ class Handler(BaseHTTPRequestHandler):
 def demo():
     init_db()
     c = db()
-        if c.execute("SELECT 1 FROM users WHERE username='demo1'").fetchone():
+    if c.execute("SELECT 1 FROM users WHERE username='demo1'").fetchone():
         print("Los datos de ejemplo ya existen.")
         return
     loc = {r["name"]: r["id"] for r in c.execute("SELECT id,name FROM localities")}
@@ -1417,22 +1417,25 @@ def demo():
             c.execute("INSERT INTO ads(user_id,category_id,tag_id,title,description,price,currency,images,visible,created_at,updated_at)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (uid, cat[cname], tid, title, desc, price, cur, "[]", 1, n, n))
     c.commit()
+    close_conns()
     print("Listo: usuarios demo1, demo2 y demo3 (clave demo123). demo3 esta vencido para ver el modo gris.")
 
 
 def main():
-        if len(sys.argv) > 1 and sys.argv[1] == "demo":
+    if len(sys.argv) > 1 and sys.argv[1] == "demo":
         return demo()
     init_db()
-        if len(sys.argv) > 2 and sys.argv[1] == "clave-admin":
+    if len(sys.argv) > 2 and sys.argv[1] == "clave-admin":
         c = db()
         salt = secrets.token_hex(16)
         c.execute("UPDATE users SET pw_hash=?, salt=? WHERE role='admin'", (hash_pw(clean_password(sys.argv[2]), salt), salt))
         c.commit()
+        close_conns()
         return print("Clave del administrador cambiada.")
     host, port = os.environ.get("HOST", "0.0.0.0"), int(os.environ.get("PORT", "8080"))
     print(f"TU LOCAL en http://{host}:{port}")
     ThreadingHTTPServer((host, port), Handler).serve_forever()
 
-        if __name__ == "__main__":
+
+if __name__ == "__main__":
     main()
