@@ -1354,7 +1354,7 @@ class Handler(BaseHTTPRequestHandler):
             if _CLOUD_NAME:
                 fname = path[9:]
                 return self.send(302, b"", "text/plain", {
-                    "Location": f"https://cloudinary.com/{_CLOUD_NAME}/image/upload/tulocal/{fname}",
+                    "Location": f"https://cloudinary.com{_CLOUD_NAME}/image/upload/tulocal/{fname}",
                     "Cache-Control": "public, max-age=31536000"
                 })
             base, rel, cache = UPLOADS, path[9:], "public, max-age=31536000, immutable"
