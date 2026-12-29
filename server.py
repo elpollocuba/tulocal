@@ -1279,7 +1279,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "same-origin")
-       self.send_header("Content-Security-Policy",
+        self.send_header("Content-Security-Policy",
                  "default-src 'self'; img-src 'self' data: https://cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'")
 
         for k, v in extra.items():
