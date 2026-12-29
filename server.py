@@ -1349,7 +1349,7 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_DELETE = do_HEAD = handle_any
 
-   if path.startswith("/uploads/"):
+    if path.startswith("/uploads/"):
     if _CLOUD_NAME:
         fname = path[9:]
         return self.send(302, b"", "text/plain", {
