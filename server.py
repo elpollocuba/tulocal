@@ -1362,7 +1362,7 @@ class Handler(BaseHTTPRequestHandler):
             base, rel, cache = STATIC, path.lstrip("/") or "index.html", "no-cache"
         full = os.path.realpath(os.path.join(base, rel))
         if not full.startswith(os.path.realpath(base) + os.sep) or not os.path.isfile(full):
-        if base == STATIC and "." not in os.path.basename(rel):
+            if base == STATIC and "." not in os.path.basename(rel):
                 full, cache = os.path.join(STATIC, "index.html"), "no-cache"
             else:
                 return self.send(404, b"No encontrado", "text/plain; charset=utf-8")
