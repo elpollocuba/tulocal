@@ -152,7 +152,7 @@ def db():
     if _TURSO_URL and _TURSO_TOKEN and turso:
         raw = turso.sync.connect(DB_PATH, remote_url=_TURSO_URL, auth_token=_TURSO_TOKEN)
         raw.pull()
-        raw.row_factory = sqlite3.Row
+        raw.row_factory = turso.Row
         c = _TursoConnWrapper(raw)
     else:
         c = sqlite3.connect(DB_PATH, timeout=15)
